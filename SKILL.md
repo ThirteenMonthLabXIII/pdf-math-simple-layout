@@ -9,6 +9,14 @@ description: Convert mathematics PDFs to editable Word or repair an existing mat
 
 在十三月电脑处理同类数学练习册整册排版时，先读 `D:\CHATGPT\skills\word-axmath-gpt-skill\SKILL.md` 及其 `docs/MATH_LAYOUT_REFERENCE.md`，执行其中的参考册留白、题号零空格、英文括号和句点、整题同页、字体缩进、标题层级、四项分页关闭及交付规则；这些本机标准优先于本技能的通用预设。局部修改仍以用户授权范围为准。
 
+## 页脚标语
+
+**交付 Word 默认删除“想都是问题，做才是答案”这句页脚标语。** 逗号和空格的写法有差异时，按同一句处理。
+
+- **开始排版时**核对原 PDF 和 MinerU 稿的页脚。若 OCR 把标语识别进正文，先对照原页，确认是误入的页脚文字再删。
+- **修改已有 Word 时**定位标语所在的实际页脚，只删这句文字。保留页码、其他页眉页脚信息和正文排版。
+- **交付前**在 Word 页面视图检查标语已清除、页码显示正常。原 PDF 和 MinerU 原始导出照常保留。
+
 ## 先选工作方式
 
 - **新转换**：完整阅读 [练习工作流](docs/EXERCISE_WORKFLOW.md)，再读 [MinerU 流程](docs/MINERU_FIRST.md)。已有有效的完整 MinerU 结果就复用；仅在 MinerU 不可用或导出失败时使用 [RapidOCR](docs/WORKFLOW.md)。
