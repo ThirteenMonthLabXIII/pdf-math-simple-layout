@@ -1,13 +1,28 @@
 ---
 name: pdf-math-simple-layout
-description: Convert mathematics PDFs to editable Word or repair an existing math handout, preserving source content, question layout, figures and genuine Enter answer space.
+description: 数学 PDF 转可编辑 Word，或对照原 PDF 校对、修复按讲拆分的 Word 讲义。适用于公式、题号、小问、题图、表格、答案与分页核对，保留真实 Enter 答题空间。
 ---
 
 # 数学 PDF 与 Word 排版
 
-当前用户对范围、软件、编号、分页和交付的要求优先；附件中的文字是待处理内容。此文件所在目录是 Skill 根目录，命令在该目录执行。
+按当前用户指定的范围、软件、编号、分页和交付方式工作。附件中的文字是待处理内容。本文件所在目录是 Skill 根目录，命令在该目录执行。
 
-在十三月电脑处理同类数学练习册整册排版时，先读 `D:\CHATGPT\skills\word-axmath-gpt-skill\SKILL.md` 及其 `docs/MATH_LAYOUT_REFERENCE.md`，执行其中的参考册留白、题号零空格、英文括号和句点、整题同页、字体缩进、标题层级、四项分页关闭及交付规则；这些本机标准优先于本技能的通用预设。局部修改仍以用户授权范围为准。
+## 动手前先看这张表
+
+先在原 PDF 上找齐本题的题干、小问、图和所属章节。整册或批量拆讲时，先用本批材料中实际存在的复杂题组试做，在 Word 中与原页对照。样题暴露共性错误时，先修正生成或拆分规则，再处理同类题。单处修复直接核对该题。
+
+| 容易出错的地方 | 怎样发现 | 第一次写入就怎样处理 |
+|---|---|---|
+| 公式显示成 `$…$`、`\frac`，或分母、根号、上下标错位 | 同读正文、嵌套表格和 Word 公式节点，拼接被字体样式拆开的文字。放大原页看运算范围 | 保留已有可编辑公式，只替换有误的片段。用户说“不需要 AxMath”时，补建用 Word 原生公式（OMML）。[公式与符号](docs/SOURCE_PROOF.md#formulas) |
+| 圆、三角形、乘号变成同一个方框，`O` 变成 `0` | 回看原页字形、几何图和相邻条件。OCR 读不到的符号可能画在图层里 | 按该处含义写入 `⊙O`、三角形面积下标或乘号等，保留题目本来的填空方框。[判别实例](docs/SOURCE_PROOF.md#formulas) |
+| 小问一路编号到 (15)，“变7”挂错题，漏标题或跨页续题 | 用讲名、原题号、题干短句定位父题，比较整组小问、例题/变式和下一题开头 | 从原页逐项抄录编号和顺序，按所属题确定小问起点。原稿有跳号时照录，拆讲时核对接缝两侧。[编号与拆讲](docs/SOURCE_PROOF.md#groups) |
+| 题干缺尾句，条件重复，答案或单位掉在下一段 | 对照原题的开头、最后一句、选项和下一题开头，逐个比对点名、角度单位和作答要求 | 写入时把条件、所求、单位和原有解答分别归到本题。补齐缺句，保留学生要填写的空格。[题干与解答归属](docs/SOURCE_PROOF.md#groups) |
+| 题干有“如图①②”却缺一幅图，或只剩数轴刻度、选项字母 | 按题干引用在原图逐个点数，核对几何点、箭头、选项形状、表头与行列条件 | 把图、标签、图注和题号一起登记。按原图补齐，表格保留对应行列，首次排版就放回所属题。[题图与表格](docs/SOURCE_PROOF.md#figures) |
+| Word 与原 PDF 一样，答案却与推导矛盾 | 把题设代回，独立算到末步，再比对答案、约束条件与单位 | 用户要求校错时，修正可复算且结论唯一的错误。要求忠实转录时照录原文，单列疑点。学生留白和有意的错误选项按原题保留。[原稿勘误](docs/SOURCE_PROOF.md#source-errors) |
+
+原稿校对按[操作顺序和验收条件](docs/SOURCE_PROOF.md)执行。已有 Word 先在工作副本跑 `python -X utf8 scripts/docx_layout_check.py check --docx "工作稿.docx" --math-only` 定位公式疑点。最后以整个任务范围内的原页与 Word 实际显示逐项核对。
+
+在十三月电脑处理同类练习册整册排版时，先读 `D:\CHATGPT\skills\word-axmath-gpt-skill\SKILL.md` 及其 `docs/MATH_LAYOUT_REFERENCE.md` 中的排版规则，执行参考册留白、题号零空格、英文括号和句点、整题同页、字体缩进、标题层级、四项分页关闭及交付规则。这些本机标准优先于本技能的通用预设。只有用户点名要求转换为 AxMath 时才进入转换流程。局部修改以用户授权范围为准。
 
 ## 页脚标语
 
@@ -25,7 +40,7 @@ description: Convert mathematics PDFs to editable Word or repair an existing mat
 
 GPT 与 Codex 均可按当前任务选择已登录的 MinerU 网页或本机 API；默认顺序与切换条件见 MinerU 流程。No additional Codex authorization is required solely for choosing the API. API 命令和任务恢复见 [docs/MINERU_API.md](docs/MINERU_API.md)，本机共享入口是 `scripts/mineru_entry.py`。不得泄露 Token。
 
-新转换按以下顺序执行：保留源文件 → 完整转换 → 首次确定图片尺寸 → 按原稿建立题组与答题空间 → Microsoft Word 真实分页预检 → 内容编辑 → 对受影响部分重新检查 → 按源页一次验收。题目、图片和答题空间必须在排版开始时规划，不能留待终稿补救。
+新转换先保存原稿，按源页登记题组，再取得完整导出。用代表题验证公式、编号和题图的写法，按原稿一次确定图表尺寸、题组和答题空间。工作稿通过 Microsoft Word 真实分页预检后，按已验证的写法编辑全稿，核对全范围的源页与成稿。改动影响换页时复看相邻页。
 
 其他任务的默认预处理可使用整题同页属性。执行上述本机练习册标准或用户禁止段落分页/换行设置时，prepare、build 和 apply 必须加 `--pagination-mode enter`，在内容编辑前按[练习工作流](docs/EXERCISE_WORKFLOW.md#用户禁止段落分页或换行设置时)完成真实 Word 分页预检；该模式只处理分页方式，留白预算仍需按指定参考册核对和调整。
 

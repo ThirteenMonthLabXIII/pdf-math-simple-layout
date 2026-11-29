@@ -605,10 +605,10 @@ def check_question_layout(docx_path: Path, profile: dict | None = None,
             )
             if label:
                 remainder = question_paragraph.text[label.end():]
-                single_space = remainder.startswith(" ") and (
-                    len(remainder) == 1 or not remainder[1].isspace()
-                )
-                if remainder and not single_space:
+                # Both a flush label and a single ordinary space are used in
+                # source handouts. Tabs and padding still need a layout review.
+                separator = remainder[:len(remainder) - len(remainder.lstrip())]
+                if separator not in ("", " "):
                     findings.append({
                         "code": "question_label_spacing_not_single_space",
                         "group": group_number,

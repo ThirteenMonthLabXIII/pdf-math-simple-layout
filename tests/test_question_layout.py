@@ -121,6 +121,19 @@ class QuestionLayoutTest(unittest.TestCase):
         checked = check_question_layout(self.path, {})
         self.assertEqual(checked["status"], "ready_for_word_pagination_check")
 
+    def test_question_label_check_accepts_source_spacing_and_catches_padding(self):
+        doc = Document()
+        for number, gap in enumerate(("", " ", "  ", "\t"), start=1):
+            doc.add_paragraph(f"{number}.{gap}求解方程。")
+        doc.save(self.path)
+        apply_docx_styles(self.path, {})
+        apply_question_layout(self.path, {})
+
+        report = check_question_layout(self.path, {})
+        padding = [f["group"] for f in report["findings"]
+                   if f["code"] == "question_label_spacing_not_single_space"]
+        self.assertEqual(padding, [3, 4])
+
     def test_unrecognized_question_structure_is_not_silently_accepted(self):
         doc = Document()
         doc.add_paragraph("这是一段普通说明文字，没有可识别题号。")

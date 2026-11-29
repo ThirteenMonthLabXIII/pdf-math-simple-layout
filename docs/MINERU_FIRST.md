@@ -10,7 +10,7 @@ $profile = 'references\style_profile.json'
 & $py scripts\mineru_handoff.py prepare --pdf 'input.pdf' --mineru-docx 'mineru.docx' --workspace 'job1' --profile $profile
 ~~~
 
-prepare 保留原始导出、建立工作稿，依次应用图片尺寸、受控段落样式、题组和 Enter 空段，并运行真实 Word 分页预检。默认使用整题同页链；用户禁止段落分页或换行设置时，在上面命令末尾加 `--pagination-mode enter`。`question_layout_plan.json` 记录规划和预检结果。
+prepare 保留原始导出，先将公式疑点和原始 DOCX 哈希写入 `initial_math_findings.json`，再规划工作稿的图片尺寸、段落样式、题组和 Enter 空段，并运行真实 Word 分页预检。按[原稿校对步骤](SOURCE_PROOF.md)用源页、题干和报告中的片段定位样题。默认使用整题同页链。用户禁止段落分页或换行设置时，在上面命令末尾加 `--pagination-mode enter`。`question_layout_plan.json` 记录规划和预检结果。
 
 仅在输出 `ready_for_codex_formatting` 后编辑题目内容。题组映射、结构、题组高度或 Word 检查未通过时，处理具体问题后重新预检；Enter 模式的限制见[练习工作流](EXERCISE_WORKFLOW.md#用户禁止段落分页或换行设置时)。
 

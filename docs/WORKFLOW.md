@@ -29,7 +29,7 @@ $py = 'D:\我的python\python3.12\python.exe'
 
 - 文本类型包括 `title`、`heading`、`question`、`subquestion`、`paragraph`、`math`；图的 `bbox` 使用 PDF 点坐标，默认 260 dpi，可按需提高。表格的行列非空。
 - `blank` 的 count 为 1–100，表示相同数量的真实空段。只有目视确认无正文的源页才能标记 `source_blank: true`。原 PDF 页边界不是 Word 分页符；用户明确要求时才使用 `page_break`。
-- OCR 可能混淆 `∠` / `<`、`△` / `A`、`∥` / `11`，以及撇号和负号。逐项对照原图，不凭置信度或同页码判断正确；图形裁切不能混入正文。
+- OCR 可能混淆 `∠` / `<`、`△` / `A`、`∥` / `11`，以及撇号和负号。在源页上逐项核对。先用[代表题](SOURCE_PROOF.md)试验公式写入和题图归属，注意 `math` 块的文字标签本身不会生成结构化公式。按已验证的方式将数学片段写入 Word 公式结构，全文沿用同一写法。build 生成的 `initial_math_findings.json` 可辅助定位仍需处理的片段。
 
 标准 build 必须报告 `ready_for_content_review` 才能进入内容审核。数学表达式须变成可编辑公式并对照源稿。按练习工作流渲染并逐页核对；`visual_review.json` 对每个真实源页恰有一条记录，四项检查均须实际完成后标真。最终哈希变化时重新核对受影响部分，再运行：
 

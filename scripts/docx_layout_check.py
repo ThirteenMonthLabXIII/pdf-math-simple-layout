@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Detect suspicious Word paragraph layout before a math handout is accepted.
+"""Locate math transcription markers and unusual paragraph layout in a DOCX.
 
 This is a review gate, not an auto-formatter: findings must be fixed or explicitly
 justified against the source PDF. The script never edits a DOCX.
@@ -12,6 +12,7 @@ import json
 import re
 import sys
 import zipfile
+from itertools import groupby
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -21,6 +22,23 @@ NS = {"w": W, "m": M}
 DEFAULT_INDENT_TWIPS = 1000
 DEFAULT_SPACING_TWIPS = 720
 ANSWER_SPACE_RE = re.compile(r"[（(]([ \t\u3000]{3,})[）)]")
+TEX_MARKER_RE = re.compile(
+    r"(?<![\\$])\$\$[^$\n]+?\$\$"
+    r"|(?<![\\$])\$(?!\$)"
+    r"(?:[ \t]+[^$\n]*?[^$\s\\][ \t]+|(?:\\\$|[^$\n])+?(?<![\s\\]))"
+    r"\$(?![$\d])"
+    r"|\\(?:[dt]?frac|sqrt|begin|end|left|right|cdot|times|div|neq|leq|geq|"
+    r"approx|triangle|odot|mathrm|mathbf|text|overline|angle|pm)(?![a-zA-Z])"
+)
+BOX_RE = re.compile(r"[□▫☐]")
+BOX_BY_LETTER_RE = re.compile(r"[□▫☐](?=\s*[a-zA-Z])|(?<=[a-zA-Z])[□▫☐]")
+DAMAGED_CHAR_RE = re.compile(r"[\ufffd\ue000-\uf8ff]")
+MATH_ALIGNMENT_RE = re.compile("&")
+# A Word soft pagination hint can occur inside a formula spelling. A real
+# object, paragraph, line break or field boundary separates text fragments.
+TEXT_BOUNDARIES = {f"{{{W}}}{name}" for name in
+                   ("p", "br", "cr", "tab", "drawing", "pict", "object", "fldChar",
+                    "instrText", "del", "moveFrom")}
 
 
 def sha256_file(path: Path) -> str:
@@ -51,6 +69,53 @@ def _text(paragraph) -> str:
         elif node.tag == f"{{{W}}}tab":
             values.append("\t")
     return "".join(values)
+
+
+def _marker_parts(element):
+    for child in element:
+        if child.tag in (f"{{{W}}}t", f"{{{M}}}t"):
+            yield child.tag, child.text or ""
+        elif child.tag in TEXT_BOUNDARIES:
+            yield None, ""
+        elif child.tag == f"{{{M}}}oMath":
+            yield None, ""
+            yield from _marker_parts(child)
+            yield None, ""
+        else:
+            yield from _marker_parts(child)
+
+
+def _math_markers(paragraph, has_math):
+    """Group review candidates by kind within their actual Word paragraph."""
+    findings = {}
+    for tag, parts in groupby(_marker_parts(paragraph), key=lambda part: part[0]):
+        if tag is None:
+            continue
+        segment = "".join(piece for _, piece in parts)
+        patterns = [
+            ("raw_tex", TEX_MARKER_RE),
+            ("suspect_math_glyph", BOX_RE if has_math else BOX_BY_LETTER_RE),
+            ("unmapped_character", DAMAGED_CHAR_RE),
+        ]
+        if tag == f"{{{M}}}t":
+            patterns.append(("math_alignment_marker", MATH_ALIGNMENT_RE))
+        for code, pattern in patterns:
+            for match in pattern.finditer(segment):
+                result = findings.setdefault(code, {"match_count": 0, "samples": []})
+                result["match_count"] += 1
+                if len(result["samples"]) < 3:
+                    start = max(0, match.start() - 12)
+                    stop = min(len(segment), match.end() + 12, start + 96)
+                    result["samples"].append(segment[start:stop])
+    return findings
+
+
+MARKER_DETAILS = {
+    "raw_tex": "Check whether visible TeX should be an editable Word equation.",
+    "suspect_math_glyph": "Compare the box with the source glyph, diagram and question context.",
+    "unmapped_character": "Check the replacement or private-use character against the rendered source.",
+    "math_alignment_marker": "Check whether the visible ampersand was an equation alignment separator.",
+}
 
 
 def _read_style_map(archive):
@@ -97,8 +162,10 @@ def inspect_docx(
     docx_path: Path,
     indent_threshold_twips: int = DEFAULT_INDENT_TWIPS,
     spacing_threshold_twips: int = DEFAULT_SPACING_TWIPS,
+    *,
+    math_only: bool = False,
 ) -> dict:
-    """Return deterministic findings for unusually large paragraph properties."""
+    """Return source-review candidates without modifying the document."""
     docx_path = Path(docx_path).resolve(strict=True)
     with zipfile.ZipFile(docx_path) as archive:
         if "word/document.xml" not in archive.namelist():
@@ -125,6 +192,11 @@ def inspect_docx(
         text = _text(paragraph)
         excerpt = re.sub(r"\s+", " ", text).strip()
         has_math = any(node.tag in (f"{{{M}}}oMath", f"{{{M}}}oMathPara") for node in paragraph.iter())
+        for code, markers in _math_markers(paragraph, has_math).items():
+            add(index, code, "medium", MARKER_DETAILS[code], excerpt,
+                contains_math=has_math, source_pdf_required=True, **markers)
+        if math_only:
+            continue
         ppr = paragraph.find(f"{{{W}}}pPr")
 
         ind = ppr.find(f"{{{W}}}ind") if ppr is not None else None
@@ -194,6 +266,7 @@ def inspect_docx(
 
     return {
         "schema": "docx-layout-check/1",
+        "scan_scope": "math_markers" if math_only else "math_markers_and_layout",
         "docx": str(docx_path),
         "candidate_sha256": sha256_file(docx_path),
         "thresholds": {
@@ -272,18 +345,19 @@ def evaluate_layout_review(docx_path: Path, review_path: Path, report: dict | No
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check DOCX paragraph layout anomalies.")
+    parser = argparse.ArgumentParser(description="Locate DOCX math markers and paragraph layout anomalies.")
     sub = parser.add_subparsers(dest="action", required=True)
     check = sub.add_parser("check", help="scan a DOCX and print findings")
     check.add_argument("--docx", type=Path, required=True)
     check.add_argument("--output", type=Path)
+    check.add_argument("--math-only", action="store_true", help="show only math transcription candidates")
     template = sub.add_parser("template", help="create a source-bound layout review template")
     template.add_argument("--docx", type=Path, required=True)
     template.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
     if args.action == "check":
-        report = inspect_docx(args.docx)
+        report = inspect_docx(args.docx, math_only=args.math_only)
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

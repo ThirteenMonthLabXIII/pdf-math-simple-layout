@@ -7,7 +7,7 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
-from docx.oxml import parse_xml
+from docx.oxml import OxmlElement, parse_xml
 from docx.shared import Twips
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +28,61 @@ class DocxLayoutCheckTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_imported_tex_split_across_runs_is_located_in_a_nested_table(self):
+        path = self.root / "nested.docx"
+        doc = Document()
+        inner = doc.add_table(rows=1, cols=1).cell(0, 0).add_table(rows=1, cols=1)
+        p = inner.cell(0, 0).paragraphs[0]
+        run = p.add_run(r"$\fr")
+        run._r.append(OxmlElement("w:lastRenderedPageBreak"))
+        p.add_run("ac{1}{2}$ 与 $x$").italic = True
+        doc.save(path)
+        original = path.read_bytes()
+
+        report = inspect_docx(path, math_only=True)
+        self.assertEqual(len(report["findings"]), 1)
+        finding = report["findings"][0]
+        self.assertEqual((finding["code"], finding["match_count"]), ("raw_tex", 2))
+        self.assertGreater(finding["paragraph"], 1)
+        self.assertIn(r"$\frac{1}{2}$", finding["samples"][0])
+        self.assertEqual(inspect_docx(path)["findings"], report["findings"])
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_ambiguous_glyphs_and_visible_equation_alignment_need_source_review(self):
+        path = self.root / "glyphs.docx"
+        doc = Document()
+        doc.add_paragraph("圆的切线与 □ O 相交")
+        p = doc.add_paragraph()
+        p._p.append(parse_xml(MATH_XML.replace(">x<", ">x&amp;▫<")))
+        doc.add_paragraph("损坏字符 \ufffd")
+        doc.save(path)
+
+        report = inspect_docx(path, math_only=True)
+        self.assertCountEqual([f["code"] for f in report["findings"]],
+                              ["suspect_math_glyph", "suspect_math_glyph",
+                               "math_alignment_marker", "unmapped_character"])
+        self.assertTrue(all(f["source_pdf_required"] for f in report["findings"]))
+        self.assertEqual(len(make_review_template(path, self.root / "review.json")["findings"]), 4)
+
+    def test_literal_currency_plain_boxes_and_independent_fragments_are_preserved(self):
+        path = self.root / "intentional.docx"
+        doc = Document()
+        doc.add_paragraph("$5 至 $8，在□内打勾，A & B。")
+        p = doc.add_paragraph("$x")
+        p.add_run().add_break()
+        p.add_run("y$")
+        p = doc.add_paragraph("$a")
+        p._p.append(parse_xml(MATH_XML))
+        p.add_run("b$")
+        doc.save(path)
+        self.assertEqual(inspect_docx(path, math_only=True)["findings"], [])
+
+        doc.add_paragraph("Prices $5 and $8. Solve $x$, then $ y^2 $.")
+        doc.save(path)
+        findings = inspect_docx(path, math_only=True)["findings"]
+        self.assertEqual([(f["code"], f["match_count"]) for f in findings], [("raw_tex", 2)])
+        self.assertTrue(all("Prices" not in sample for sample in findings[0]["samples"]))
 
     def test_flags_1687_twip_formula_indent_and_four_space_answer_blank(self):
         path = self.root / "suspect.docx"

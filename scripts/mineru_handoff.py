@@ -41,6 +41,8 @@ def prepare(args):
         page.get_pixmap(dpi=120,alpha=False).save(str(images/f"page-{i:03}.png"))
     doc.close()
     shutil.copy2(src,ws/"mineru_original.docx")
+    math_findings = inspect_docx(ws/"mineru_original.docx", math_only=True)
+    save(ws/"initial_math_findings.json", math_findings)
     shutil.copy2(src,ws/"working.docx")
     default_profile = Path(__file__).resolve().parents[1] / "references" / "style_profile.json"
     profile_path = args.profile.resolve(strict=True) if args.profile else default_profile
@@ -105,6 +107,7 @@ def prepare(args):
         "checked":False,"reviewer":"","findings":[]})
     print(json.dumps({"status":preflight_status,"workspace":str(ws),
         "working_docx":str(ws/"working.docx"),"source_pages":total,"mineru_stats":s,
+        "initial_math_finding_count":math_findings["finding_count"],
         "preformatted":True,"style_policy":style_report["paragraphs_by_style"],
         "image_sizing":image_size_report,
         "question_layout_groups":question_layout_report["question_group_count"],

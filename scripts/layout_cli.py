@@ -459,6 +459,8 @@ def cmd_build(args):
         raise FileExistsError(f"Refusing to overwrite existing candidate: {output}; pass --output new_name.docx")
     pagination_mode = getattr(args, "pagination_mode", "keep")
     build_styles = make_document(data,profile,output,ws,pagination_mode)
+    math_findings = inspect_docx(output, math_only=True)
+    save(ws / "initial_math_findings.json", math_findings)
     style_report = build_styles["style_policy"]
     question_layout_report = build_styles["question_layout"]
     ignored_source_page_breaks=sum(1 for page in data["pages"] for block in page["blocks"] if block.get("type")=="page_break")
@@ -474,6 +476,7 @@ def cmd_build(args):
     save(ws / "build_report.json",report)
     print(json.dumps({"output":str(output),"status":report["status"],
         "question_layout_preflight_status":question_layout_report["preflight_status"],
+        "initial_math_finding_count":math_findings["finding_count"],
         "question_groups":question_layout_report["question_group_count"],
         "image_sizing":build_styles["image_sizing"],
         "word_page_count":question_layout_report["word_pagination"]["word_page_count"] if question_layout_report["word_pagination"] else None,
