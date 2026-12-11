@@ -1,14 +1,16 @@
-"""Regression tests for Word paragraph layout anomalies."""
+"""Regression tests for Word transcription and layout findings."""
 import json
 import sys
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import OxmlElement, parse_xml
 from docx.shared import Twips
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -83,6 +85,31 @@ class DocxLayoutCheckTest(unittest.TestCase):
         findings = inspect_docx(path, math_only=True)["findings"]
         self.assertEqual([(f["code"], f["match_count"]) for f in findings], [("raw_tex", 2)])
         self.assertTrue(all("Prices" not in sample for sample in findings[0]["samples"]))
+
+    def test_finds_stacked_captions_after_a_figure_but_allows_individual_labels(self):
+        path = self.root / "figures.docx"
+        picture = BytesIO()
+        Image.new("RGB", (8, 8), "white").save(picture, format="PNG")
+        doc = Document()
+        doc.add_paragraph("按图1和图2分别证明。")
+        doc.add_picture(picture)
+        doc.add_paragraph("图1")
+        doc.add_paragraph()
+        doc.add_paragraph("图 2")
+
+        doc.add_picture(picture)
+        doc.add_paragraph("图3")
+        doc.add_picture(picture)
+        doc.add_paragraph("图4")
+        doc.save(path)
+        original = path.read_bytes()
+
+        findings = inspect_docx(path)["findings"]
+        self.assertEqual([(f["code"], f["paragraph"], f["excerpt"]) for f in findings],
+                         [("stacked_figure_captions", 3, "图1 / 图 2")])
+        self.assertTrue(findings[0]["source_pdf_required"])
+        self.assertEqual(inspect_docx(path, math_only=True)["findings"], [])
+        self.assertEqual(path.read_bytes(), original)
 
     def test_flags_1687_twip_formula_indent_and_four_space_answer_blank(self):
         path = self.root / "suspect.docx"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Locate math transcription markers and unusual paragraph layout in a DOCX.
+"""Locate math transcription, figure caption, and paragraph layout issues in a DOCX.
 
 This is a review gate, not an auto-formatter: findings must be fixed or explicitly
 justified against the source PDF. The script never edits a DOCX.
@@ -34,6 +34,8 @@ BOX_RE = re.compile(r"[□▫☐]")
 BOX_BY_LETTER_RE = re.compile(r"[□▫☐](?=\s*[a-zA-Z])|(?<=[a-zA-Z])[□▫☐]")
 DAMAGED_CHAR_RE = re.compile(r"[\ufffd\ue000-\uf8ff]")
 MATH_ALIGNMENT_RE = re.compile("&")
+FIGURE_CAPTION_RE = re.compile(r"图\s*(?:[0-9０-９]+|[①-⑳甲乙丙丁])")
+FIGURE_TAGS = {f"{{{W}}}drawing", f"{{{W}}}pict"}
 # A Word soft pagination hint can occur inside a formula spelling. A real
 # object, paragraph, line break or field boundary separates text fragments.
 TEXT_BOUNDARIES = {f"{{{W}}}{name}" for name in
@@ -69,6 +71,30 @@ def _text(paragraph) -> str:
         elif node.tag == f"{{{W}}}tab":
             values.append("\t")
     return "".join(values)
+
+
+def _stacked_figure_captions(body):
+    """Find two standalone labels after a top-level figure paragraph."""
+    after_figure = False
+    first_caption = None
+    for paragraph in body:
+        if paragraph.tag != f"{{{W}}}p":
+            after_figure = False
+            continue
+
+        text = _text(paragraph).strip()
+        if any(node.tag in FIGURE_TAGS for node in paragraph.iter()):
+            after_figure = not text
+            first_caption = None
+        elif after_figure and FIGURE_CAPTION_RE.fullmatch(text):
+            if first_caption is None:
+                first_caption = (paragraph, text)
+            else:
+                first_paragraph, first_text = first_caption
+                yield first_paragraph, (first_text, text)
+                after_figure = False
+        elif text or paragraph.find(".//w:br", NS) is not None:
+            after_figure = False
 
 
 def _marker_parts(element):
@@ -174,6 +200,8 @@ def inspect_docx(
         style_map, default_paragraph_style = _read_style_map(archive)
 
     paragraphs = list(root.iter(f"{{{W}}}p"))
+    body = root.find("w:body", NS)
+    caption_pairs = dict(_stacked_figure_captions(body)) if body is not None and not math_only else {}
     findings = []
 
     def add(index, code, severity, detail, excerpt, **extra):
@@ -197,6 +225,11 @@ def inspect_docx(
                 contains_math=has_math, source_pdf_required=True, **markers)
         if math_only:
             continue
+        captions = caption_pairs.get(paragraph)
+        if captions:
+            add(index, "stacked_figure_captions", "medium",
+                "Check that each caption is under its corresponding figure in Word and matches the source PDF.",
+                " / ".join(captions), contains_math=has_math, source_pdf_required=True)
         ppr = paragraph.find(f"{{{W}}}pPr")
 
         ind = ppr.find(f"{{{W}}}ind") if ppr is not None else None
@@ -345,7 +378,7 @@ def evaluate_layout_review(docx_path: Path, review_path: Path, report: dict | No
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Locate DOCX math markers and paragraph layout anomalies.")
+    parser = argparse.ArgumentParser(description="Locate DOCX math, figure caption, and paragraph layout issues.")
     sub = parser.add_subparsers(dest="action", required=True)
     check = sub.add_parser("check", help="scan a DOCX and print findings")
     check.add_argument("--docx", type=Path, required=True)
